@@ -1,0 +1,7 @@
+.venv/
+__pycache__/
+reports/
+cache/
+domains.txt
+clients/
+*.docx
