@@ -665,6 +665,47 @@ def check_rdap(domain):
     return results
 
 
+CHECK_WEIGHTS = {
+    "MX records": 10,
+    "SPF records": 15,
+    "SPF ending": 5,
+    "SPF DNS lookups": 5,
+    "DMARC record": 15,
+    "DMARC policy": 10,
+    "DMARC reporting": 5,
+    "DKIM key": 10,
+    "HTTPS redirect": 10,
+    "TLS certificate": 15,
+    "HSTS": 5,
+    "Security headers": 5,
+    "Domain expiry": 15,
+    "Transfer lock": 5,
+}
+
+
+def score_findings(findings):
+    """Start at 100. A FAIL costs the check's full weight, a WARN costs half"""
+    penalty = 0
+    for f in findings:
+        weight = CHECK_WEIGHTS.get(f["check"], 5)
+        if f["status"] == FAIL:
+            penalty += weight
+        elif f["status"] == WARN:
+            penalty += weight / 2
+    return max(0, round(100 - penalty))
+
+
+def score_label(score):
+    """Turn the number into words a client understands."""
+    if score >= 90:
+        return "Strong"
+    if score >= 75:
+        return "Good, with a few gaps"
+    if score >= 50:
+        return "Needs attention"
+    return "At risk"
+
+
 MANUAL_CHECKS = [
     "Registrar account has MFA turned on (an authenticator app, not SMS).",
     "Domain auto-renew is on, and the payment card on file isn't expired.",
@@ -678,6 +719,7 @@ MANUAL_CHECKS = [
 def build_report(domain, findings):
     """Turn the list of findings into a Markdown report."""
     counts = {s: sum(1 for f in findings if f["status"] == s) for s in (PASS, WARN, FAIL, INFO)}
+    score = score_findings(findings)
     lines = [
         f"# W1 Website & Email Security Check: {domain}",
         "",
@@ -687,8 +729,12 @@ def build_report(domain, findings):
         "",
         "## Summary",
         "",
+        f"**Score: {score}/100 ({score_label(score)})**",
+        "",
         f"{counts[FAIL]} FAIL, {counts[WARN]} WARN, {counts[PASS]} PASS, {counts[INFO]} INFO. "
         "Fix FAIL items first, then WARN items.",
+        "",
+        "The score is a quick guide based on this check's findings. It is not a security rating or a guarantee.",
         "",
         "## Findings",
         "",
@@ -712,14 +758,8 @@ def build_report(domain, findings):
     return "\n".join(lines)
 
 
-def main():
-    parser = argparse.ArgumentParser(description="Sekure IT W1 Website & Email Security Check")
-    parser.add_argument("domain", help="Domain to check, e.g. example.com")
-    args = parser.parse_args()
-
-    domain = clean_domain(args.domain)
-    print(f"Checking {domain} ...")
-
+def run_checks(domain):
+    """Run every check on one domain and return all findings."""
     findings = []
     findings += check_mx(domain)
     findings += check_spf(domain)
@@ -729,16 +769,35 @@ def main():
     findings += check_certificate(domain)
     findings += check_headers(domain)
     findings += check_rdap(domain)
+    return findings
 
+
+def save_report(domain, findings):
+    """Write the Markdown report and return its path."""
     report = build_report(domain, findings)
     os.makedirs("reports", exist_ok=True)
     path = os.path.join("reports", f"{domain}_{date.today().isoformat()}.md")
     with open(path, "w", encoding="utf-8") as file:
         file.write(report)
+    return path
+
+
+def main():
+    parser = argparse.ArgumentParser(description="Sekure IT W1 Website & Email Security Check")
+    parser.add_argument("domain", help="Domain to check, e.g. example.com")
+    args = parser.parse_args()
+
+    domain = clean_domain(args.domain)
+    print(f"Checking {domain} ...")
+
+    findings = run_checks(domain)
+    path = save_report(domain, findings)
 
     for f in findings:
         print(f"[{f['status']}] {f['check']}: {f['detail']}")
-    print(f"\nReport saved to {path}")
+    score = score_findings(findings)
+    print(f"\nScore: {score}/100 ({score_label(score)})")
+    print(f"Report saved to {path}")
 
 
 if __name__ == "__main__":
