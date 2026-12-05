@@ -12,6 +12,7 @@ import argparse
 import os
 import socket
 import ssl
+import subprocess
 import time
 from datetime import date, datetime, timezone
 
@@ -667,7 +668,7 @@ def check_rdap(domain):
 
 CHECK_WEIGHTS = {
     "MX records": 10,
-    "SPF records": 15,
+    "SPF record": 15,
     "SPF ending": 5,
     "SPF DNS lookups": 5,
     "DMARC record": 15,
@@ -714,6 +715,105 @@ MANUAL_CHECKS = [
     "MFA is on for every admin account: email admin, website builder, hosting, DNS/Cloudflare.",
     "The domain is registered in the client's own account and name, not the web designer's or a former employee's.",
 ]
+
+
+REFERENCE_DOC = os.path.join("templates", "sekure-reference.docx")
+PAGE_BREAK = '```{=openxml}\n<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n```'
+
+
+def priority(f):
+    """Sort key: FAILs before WARNs, then heavier checks first."""
+    return (0 if f["status"] == FAIL else 1, -CHECK_WEIGHTS.get(f["check"], 5))
+
+
+def table_cell(text):
+    """Make text safe inside a Markdown table cell."""
+    return text.replace("|", "\\|").replace("\n", " ")
+
+
+def build_client_markdown(domain, findings):
+    """Build the client-facing report: cover, summary, table, fixes, checklist."""
+    score = score_findings(findings)
+    problems = sorted([f for f in findings if f["status"] in (FAIL, WARN)], key=priority)
+    fails = sum(1 for f in problems if f["status"] == FAIL)
+
+    lines = [
+        "---",
+        'title: "Website & Email Security Check"',
+        f'subtitle: "{domain}"',
+        'author: "Sekure IT"',
+        f'date: "{date.today().strftime("%B %d, %Y")}"',
+        "---",
+        "",
+        "Scope: passive, public lookups only (DNS, the public website, and registry data). "
+        "This is a hygiene review, not a penetration test.",
+        "",
+        PAGE_BREAK,
+        "",
+        "# Executive summary",
+        "",
+        f"**Overall score: {score}/100 ({score_label(score)})**",
+        "",
+    ]
+    if not problems:
+        lines.append("No problems were found in the automated checks. Please still review the manual checks below.")
+    else:
+        urgent = f"{fails} of them should be fixed first." if fails else "None of them are urgent."
+        lines.append(f"We found {len(problems)} item(s) to improve. {urgent} The most important are:")
+        lines.append("")
+        for f in problems[:3]:
+            lines.append(f"1. **{f['check']}:** {f['fix']}")
+    lines += [
+        "",
+        "The score is a quick guide based on this check's findings. It is not a security rating or a guarantee.",
+        "",
+        "# Findings",
+        "",
+        "| Status | Check | Result |",
+        "|:--|:--|:----------|",
+    ]
+    for f in findings:
+        lines.append(f"| {f['status']} | {table_cell(f['check'])} | {table_cell(f['detail'])} |")
+
+    lines += ["", "# Recommended fixes", ""]
+    if not problems:
+        lines.append("No fixes needed from the automated checks.")
+    for f in problems:
+        lines += [
+            f"## [{f['status']}] {f['check']}",
+            "",
+            f"**What we found:** {f['detail']}",
+            "",
+            f"**Why it matters:** {f['why']}",
+            "",
+            f"**How to fix it:** {f['fix']}",
+            "",
+        ]
+
+    lines += ["# Manual checks", "", "These can't be verified from public lookups. We'll confirm them with you:", ""]
+    for item in MANUAL_CHECKS:
+        lines.append(f"- [ ] {item}")
+    lines.append("")
+    return "\n".join(lines)
+
+
+def save_docx(domain, findings):
+    """Convert the client report to .docx with Pandoc. Returns the path, or None if it failed."""
+    path = os.path.join("reports", f"{domain}_{date.today().isoformat()}.docx")
+    command = ["pandoc", "--from", "markdown", "--output", path]
+    if os.path.exists(REFERENCE_DOC):
+        command += ["--reference-doc", REFERENCE_DOC]
+    else:
+        print(f"Note: {REFERENCE_DOC} not found, so the .docx uses Pandoc's default styles.")
+    try:
+        subprocess.run(command, input=build_client_markdown(domain, findings), text=True, check=True)
+    except FileNotFoundError:
+        print("Pandoc isn't installed. Run: sudo apt install pandoc")
+        return None
+    except subprocess.CalledProcessError as error:
+        print(f"Pandoc failed (exit code {error.returncode}).")
+        return None
+    return path
 
 
 def build_report(domain, findings):
@@ -785,8 +885,8 @@ def save_report(domain, findings):
 def main():
     parser = argparse.ArgumentParser(description="Sekure IT W1 Website & Email Security Check")
     parser.add_argument("domain", help="Domain to check, e.g. example.com")
+    parser.add_argument("--docx", action="store_true", help="Also create a client .docx report (needs Pandoc)")
     args = parser.parse_args()
-
     domain = clean_domain(args.domain)
     print(f"Checking {domain} ...")
 
@@ -798,6 +898,10 @@ def main():
     score = score_findings(findings)
     print(f"\nScore: {score}/100 ({score_label(score)})")
     print(f"Report saved to {path}")
+    if args.docx:
+        docx_path = save_docx(domain, findings)
+        if docx_path:
+            print(f"Client report saved to {docx_path}")
 
 
 if __name__ == "__main__":
