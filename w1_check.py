@@ -16,6 +16,7 @@ import ssl
 import subprocess
 import time
 from datetime import date, datetime, timezone
+from urllib.parse import urlparse
 
 import dns.exception
 import dns.resolver
@@ -28,6 +29,9 @@ INFO = "INFO"
 
 DKIM_SELECTORS = ["default", "google", "selector1", "selector2", "mail", "m1", "s1"]
 USER_AGENT = "SekureIT-W1-Check/1.0 (passive hygiene review)"
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+REPORTS_DIR = os.path.join(BASE_DIR, "reports")
+ALLOWED_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-.")
 
 
 def finding(check, status, detail, why, fix=""):
@@ -42,15 +46,36 @@ def finding(check, status, detail, why, fix=""):
 
 
 def clean_domain(raw):
-    """Turn 'https://www.Example.com/' into 'example.com'."""
-    domain = raw.strip().lower()
+    """Turn messy input like 'https://www.Example.com/ # Acme' into 'example.com'."""
+    domain = raw.replace("\ufeff", "").split("#")[0].split(",")[0].strip().lower()
     for prefix in ("https://", "http://"):
         if domain.startswith(prefix):
             domain = domain[len(prefix) :]
     domain = domain.split("/")[0]
+    domain = domain.split("@")[-1]
+    domain = domain.split(":")[0]
+    domain = domain.rstrip(".")
     if domain.startswith("www."):
         domain = domain[4:]
     return domain
+
+
+def is_valid_domain(domain):
+    """True only for something shaped like a public domain name (not an IP or a typo)."""
+    if "." not in domain or domain.startswith(".") or ".." in domain:
+        return False
+    if domain.replace(".", "").isdigit():
+        return False
+    return all(ch in ALLOWED_CHARS for ch in domain)
+
+
+def network_ok():
+    """Quick DNS test so an offline laptop doesn't produce a fake report."""
+    try:
+        dns.resolver.resolve("example.com", "A", lifetime=5)
+        return True
+    except dns.exception.DNSException:
+        return False
 
 
 def guess_provider(mx_hosts):
@@ -126,7 +151,7 @@ def get_spf(domain):
     txt = get_txt(domain)
     if txt is None:
         return None
-    return [t for t in txt if t.lower().startswith("v=spf1")]
+    return [t.strip() for t in txt if t.strip().lower() == "v=spf1" or t.strip().lower().startswith("v=spf1 ")]
 
 
 def count_lookups(domain, depth=0):
@@ -203,6 +228,15 @@ def check_spf(domain):
                 PASS,
                 f"Ends in {last}.",
                 "Mail from servers not on the list is rejected (-all) or marked suspicious (~all).",
+            )
+        )
+    elif last.startswith("redirect="):
+        results.append(
+            finding(
+                "SPF ending",
+                PASS,
+                f"Uses {last}; the -all/~all ending comes from that record.",
+                "redirect= hands the whole SPF policy to another record, usually the email provider's.",
             )
         )
     elif last == "+all":
@@ -364,8 +398,11 @@ def check_dmarc(domain):
 def check_dkim(domain):
     """Check 4: look for DKIM keys at common selectors."""
     found = []
+    failed = 0
     for selector in DKIM_SELECTORS:
         txt = get_txt(f"{selector}._domainkey.{domain}")
+        if txt is None:
+            failed += 1
         if not txt:
             continue
         for record in txt:
@@ -380,6 +417,16 @@ def check_dkim(domain):
                 PASS,
                 "DKIM key published at selector(s): " + ", ".join(found),
                 "DKIM signs outgoing mail so receivers can prove it really came from this domain and wasn't changed.",
+            )
+        ]
+    if failed == len(DKIM_SELECTORS):
+        return [
+            finding(
+                "DKIM key",
+                WARN,
+                "DKIM lookups failed (DNS error or timeout).",
+                "The check couldn't finish, so DKIM is unverified.",
+                "Re-run the check. If it keeps failing, look at the domain's DNS hosting.",
             )
         ]
     return [
@@ -410,6 +457,17 @@ def check_https(domain):
                 f"Couldn't load http://{domain} ({error.__class__.__name__}).",
                 "The website didn't answer, so the redirect is unverified.",
                 "Confirm the site is online. If the domain has no website, note that in the report.",
+            )
+        ]
+    final_host = urlparse(response.url).hostname or ""
+    if final_host not in (domain, f"www.{domain}"):
+        return [
+            finding(
+                "HTTPS redirect",
+                WARN,
+                f"http://{domain} ends up on a different site: {response.url}",
+                "The domain forwards visitors elsewhere (a parked page, an old site or a booking platform), so its own website couldn't be checked.",
+                "Confirm with the client that this redirect is intended.",
             )
         ]
     if response.url.startswith("https://"):
@@ -506,6 +564,16 @@ def check_headers(domain):
         ]
 
     results = []
+    if response.status_code >= 400:
+        results.append(
+            finding(
+                "Website response",
+                INFO,
+                f"The site answered with HTTP {response.status_code} (it may block automated checks).",
+                "The headers below may come from an error or bot-check page, not the real site.",
+                "Confirm the headers in a browser (Developer Tools, Network tab).",
+            )
+        )
     hsts = response.headers.get("Strict-Transport-Security", "")
     if not hsts:
         results.append(
@@ -518,7 +586,8 @@ def check_headers(domain):
             )
         )
     else:
-        max_age = int(parse_tags(hsts).get("max-age", "0").strip('"') or 0)
+        max_age_text = parse_tags(hsts).get("max-age", "0").strip('"')
+        max_age = int(max_age_text) if max_age_text.isdigit() else 0
         if max_age >= 15552000:
             results.append(
                 finding(
@@ -569,7 +638,7 @@ def registrar_name(data):
         if "registrar" in entity.get("roles", []):
             vcard = entity.get("vcardArray", ["vcard", []])[1]
             for item in vcard:
-                if item[0] == "fn":
+                if len(item) > 3 and item[0] == "fn":
                     return item[3]
     return "Unknown"
 
@@ -584,7 +653,8 @@ def check_rdap(domain):
         )
         response.raise_for_status()
         data = response.json()
-    except (requests.exceptions.RequestException, ValueError) as error:
+        return parse_rdap(data)
+    except (requests.exceptions.RequestException, ValueError, KeyError, IndexError, TypeError, AttributeError) as error:
         return [
             finding(
                 "Domain registration",
@@ -594,6 +664,10 @@ def check_rdap(domain):
                 "Check the expiry date and lock status in the registrar account (see Manual checks).",
             )
         ]
+
+
+def parse_rdap(data):
+    """Turn an RDAP answer into findings. Raises an error if the data is in an odd shape."""
 
     results = [
         finding(
@@ -608,6 +682,8 @@ def check_rdap(domain):
     for event in data.get("events", []):
         if event.get("eventAction") == "expiration":
             expiry = datetime.fromisoformat(event["eventDate"].replace("Z", "+00:00"))
+            if expiry.tzinfo is None:
+                expiry = expiry.replace(tzinfo=timezone.utc)
     if expiry is None:
         results.append(
             finding(
@@ -644,8 +720,8 @@ def check_rdap(domain):
                 fix,
             )
         )
-    statuses = [s.lower() for s in data.get("status", [])]
-    if "client transfer prohibited" in statuses:
+    statuses = [s.lower().replace(" ", "") for s in data.get("status", [])]
+    if "clienttransferprohibited" in statuses or "servertransferprohibited" in statuses:
         results.append(
             finding(
                 "Transfer lock",
@@ -718,7 +794,7 @@ MANUAL_CHECKS = [
 ]
 
 
-REFERENCE_DOC = os.path.join("templates", "sekure-reference.docx")
+REFERENCE_DOC = os.path.join(BASE_DIR, "templates", "sekure-reference.docx")
 PAGE_BREAK = '```{=openxml}\n<w:p><w:r><w:br w:type="page"/></w:r></w:p>\n```'
 
 
@@ -727,9 +803,11 @@ def priority(f):
     return (0 if f["status"] == FAIL else 1, -CHECK_WEIGHTS.get(f["check"], 5))
 
 
-def table_cell(text):
-    """Make text safe inside a Markdown table cell."""
-    return text.replace("|", "\\|").replace("\n", " ")
+def md_safe(text):
+    """Escape Markdown characters so DNS/website text can't add links, formatting or raw Word XML."""
+    for ch in "\\`*_{}[]<>#+!|$~^":
+        text = text.replace(ch, "\\" + ch)
+    return text.replace("\n", " ")
 
 
 def build_client_markdown(domain, findings):
@@ -763,7 +841,7 @@ def build_client_markdown(domain, findings):
         lines.append(f"We found {len(problems)} item(s) to improve. {urgent} The most important are:")
         lines.append("")
         for f in problems[:3]:
-            lines.append(f"1. **{f['check']}:** {f['fix']}")
+            lines.append(f"1. **{f['check']}:** {md_safe(f['fix'])}")
     lines += [
         "",
         "The score is a quick guide based on this check's findings. It is not a security rating or a guarantee.",
@@ -774,7 +852,7 @@ def build_client_markdown(domain, findings):
         "|:--|:--|:----------|",
     ]
     for f in findings:
-        lines.append(f"| {f['status']} | {table_cell(f['check'])} | {table_cell(f['detail'])} |")
+        lines.append(f"| {f['status']} | {md_safe(f['check'])} | {md_safe(f['detail'])} |")
 
     lines += ["", "# Recommended fixes", ""]
     if not problems:
@@ -783,11 +861,11 @@ def build_client_markdown(domain, findings):
         lines += [
             f"## [{f['status']}] {f['check']}",
             "",
-            f"**What we found:** {f['detail']}",
+            f"**What we found:** {md_safe(f['detail'])}",
             "",
-            f"**Why it matters:** {f['why']}",
+            f"**Why it matters:** {md_safe(f['why'])}",
             "",
-            f"**How to fix it:** {f['fix']}",
+            f"**How to fix it:** {md_safe(f['fix'])}",
             "",
         ]
 
@@ -800,7 +878,8 @@ def build_client_markdown(domain, findings):
 
 def save_docx(domain, findings):
     """Convert the client report to .docx with Pandoc. Returns the path, or None if it failed."""
-    path = os.path.join("reports", f"{domain}_{date.today().isoformat()}.docx")
+    os.makedirs(REPORTS_DIR, exist_ok=True)
+    path = os.path.join(REPORTS_DIR, f"{domain}_{date.today().isoformat()}.docx")
     command = ["pandoc", "--from", "markdown", "--output", path]
     if os.path.exists(REFERENCE_DOC):
         command += ["--reference-doc", REFERENCE_DOC]
@@ -876,8 +955,8 @@ def run_checks(domain):
 def save_report(domain, findings):
     """Write the Markdown report and return its path."""
     report = build_report(domain, findings)
-    os.makedirs("reports", exist_ok=True)
-    path = os.path.join("reports", f"{domain}_{date.today().isoformat()}.md")
+    os.makedirs(REPORTS_DIR, exist_ok=True)
+    path = os.path.join(REPORTS_DIR, f"{domain}_{date.today().isoformat()}.md")
     with open(path, "w", encoding="utf-8") as file:
         file.write(report)
     return path
@@ -887,14 +966,16 @@ BULK_DELAY_SECONDS = 2
 
 
 def read_domains(path):
-    """Read one domain per line. Skip blank lines, # comments and duplicates."""
+    """Read one domain per line. Skip blank lines, # comments, junk and duplicates."""
     domains = []
-    with open(path, encoding="utf-8") as file:
-        for line in file:
-            line = line.strip()
-            if not line or line.startswith("#"):
-                continue
+    with open(path, encoding="utf-8-sig") as file:
+        for number, line in enumerate(file, start=1):
             domain = clean_domain(line)
+            if not domain:
+                continue
+            if not is_valid_domain(domain):
+                print(f"  Skipping line {number}: {line.strip()!r} doesn't look like a domain.")
+                continue
             if domain not in domains:
                 domains.append(domain)
     return domains
@@ -924,8 +1005,8 @@ SUMMARY_FIELDS = ["domain", "score", "rating", "fail", "warn", "top_issue", "rep
 
 def write_summary(rows):
     """Write one CSV row per domain and return the CSV path."""
-    os.makedirs("reports", exist_ok=True)
-    path = os.path.join("reports", f"summary_{date.today().isoformat()}.csv")
+    os.makedirs(REPORTS_DIR, exist_ok=True)
+    path = os.path.join(REPORTS_DIR, f"summary_{date.today().isoformat()}.csv")
     with open(path, "w", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=SUMMARY_FIELDS)
         writer.writeheader()
@@ -935,33 +1016,50 @@ def write_summary(rows):
 
 def run_bulk(path, make_docx):
     """Check every domain in a file, then write the summary CSV."""
-    domains = read_domains(path)
+    try:
+        domains = read_domains(path)
+    except FileNotFoundError:
+        print(f"Can't find {path}. Check the file name (ls shows what's in this folder).")
+        return
+    except UnicodeDecodeError:
+        print(f"{path} isn't UTF-8 text. Re-save it as UTF-8 (in Notepad: Save As, Encoding: UTF-8).")
+        return
     if not domains:
         print(f"No domains found in {path}.")
         return
     print(f"{len(domains)} domain(s) in {path}:")
     for domain in domains:
         print(f"  - {domain}")
-    answer = input("Type YES to confirm you have written authorization for every domain above: ")
+    try:
+        answer = input("Type YES to confirm you have written authorization for every domain above: ")
+    except EOFError:
+        answer = ""
     if answer.strip() != "YES":
         print("Stopped. Nothing was checked.")
         return
 
     rows = []
-    for number, domain in enumerate(domains, start=1):
-        print(f"[{number}/{len(domains)}] Checking {domain} ...")
-        try:
-            row = check_one(domain, make_docx)
-        except Exception as error:
-            print(f"  Error: {error.__class__.__name__}: {error}")
-            row = {"domain": domain, "rating": f"ERROR: {error.__class__.__name__}"}
-        else:
-            print(f"  Score: {row['score']}/100 ({row['rating']})")
-        rows.append(row)
-        if number < len(domains):
-            time.sleep(BULK_DELAY_SECONDS)
+    try:
+        for number, domain in enumerate(domains, start=1):
+            print(f"[{number}/{len(domains)}] Checking {domain} ...")
+            if not network_ok():
+                print("  Lost the internet connection. Stopping so no report is based on failed lookups.")
+                break
+            try:
+                row = check_one(domain, make_docx)
+            except Exception as error:
+                print(f"  Error: {error.__class__.__name__}: {error}")
+                row = {"domain": domain, "rating": f"ERROR: {error.__class__.__name__}"}
+            else:
+                print(f"  Score: {row['score']}/100 ({row['rating']})")
+            rows.append(row)
+            if number < len(domains):
+                time.sleep(BULK_DELAY_SECONDS)
+    except KeyboardInterrupt:
+        print("\nStopped by you (Ctrl+C). Saving what was checked so far.")
 
-    print(f"\nSummary saved to {write_summary(rows)}")
+    if rows:
+        print(f"\nSummary saved to {write_summary(rows)}")
 
 
 def main():
@@ -977,6 +1075,12 @@ def main():
         return
 
     domain = clean_domain(args.domain)
+    if not is_valid_domain(domain):
+        print(f"{args.domain!r} doesn't look like a domain name (example: acmelaw.com).")
+        return
+    if not network_ok():
+        print("No internet or DNS right now. Not running, so you don't get a report full of failed lookups.")
+        return
     print(f"Checking {domain} ...")
 
     findings = run_checks(domain)
