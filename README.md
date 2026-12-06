@@ -45,6 +45,15 @@ python w1_check.py example.com
 Results print to the terminal and a report is saved to `reports/<domain>_<date>.md`.
 The `reports/` folder is git-ignored so client data is never committed.
 
+Bulk mode (asks you to confirm written authorization first):
+
+```bash
+cp domains.example.txt domains.txt   # then edit domains.txt
+python w1_check.py --file domains.txt --docx
+```
+
+Writes one report per domain plus `reports/summary_<date>.csv`.
+
 ## Limitations
 
 - **DKIM:** DNS can't list all selectors, so a missing key at common selectors is a WARN,

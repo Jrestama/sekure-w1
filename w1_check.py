@@ -9,6 +9,7 @@ Usage:
 """
 
 import argparse
+import csv
 import os
 import socket
 import ssl
@@ -882,11 +883,99 @@ def save_report(domain, findings):
     return path
 
 
+BULK_DELAY_SECONDS = 2
+
+
+def read_domains(path):
+    """Read one domain per line. Skip blank lines, # comments and duplicates."""
+    domains = []
+    with open(path, encoding="utf-8") as file:
+        for line in file:
+            line = line.strip()
+            if not line or line.startswith("#"):
+                continue
+            domain = clean_domain(line)
+            if domain not in domains:
+                domains.append(domain)
+    return domains
+
+
+def check_one(domain, make_docx):
+    """Check one domain, save its reports, and return a summary row for the CSV."""
+    findings = run_checks(domain)
+    report_path = save_report(domain, findings)
+    docx_path = save_docx(domain, findings) if make_docx else None
+    score = score_findings(findings)
+    problems = sorted([f for f in findings if f["status"] in (FAIL, WARN)], key=priority)
+    return {
+        "domain": domain,
+        "score": score,
+        "rating": score_label(score),
+        "fail": sum(1 for f in findings if f["status"] == FAIL),
+        "warn": sum(1 for f in findings if f["status"] == WARN),
+        "top_issue": problems[0]["check"] if problems else "",
+        "report": report_path,
+        "docx": docx_path or "",
+    }
+
+
+SUMMARY_FIELDS = ["domain", "score", "rating", "fail", "warn", "top_issue", "report", "docx"]
+
+
+def write_summary(rows):
+    """Write one CSV row per domain and return the CSV path."""
+    os.makedirs("reports", exist_ok=True)
+    path = os.path.join("reports", f"summary_{date.today().isoformat()}.csv")
+    with open(path, "w", newline="", encoding="utf-8") as file:
+        writer = csv.DictWriter(file, fieldnames=SUMMARY_FIELDS)
+        writer.writeheader()
+        writer.writerows(rows)
+    return path
+
+
+def run_bulk(path, make_docx):
+    """Check every domain in a file, then write the summary CSV."""
+    domains = read_domains(path)
+    if not domains:
+        print(f"No domains found in {path}.")
+        return
+    print(f"{len(domains)} domain(s) in {path}:")
+    for domain in domains:
+        print(f"  - {domain}")
+    answer = input("Type YES to confirm you have written authorization for every domain above: ")
+    if answer.strip() != "YES":
+        print("Stopped. Nothing was checked.")
+        return
+
+    rows = []
+    for number, domain in enumerate(domains, start=1):
+        print(f"[{number}/{len(domains)}] Checking {domain} ...")
+        try:
+            row = check_one(domain, make_docx)
+        except Exception as error:
+            print(f"  Error: {error.__class__.__name__}: {error}")
+            row = {"domain": domain, "rating": f"ERROR: {error.__class__.__name__}"}
+        else:
+            print(f"  Score: {row['score']}/100 ({row['rating']})")
+        rows.append(row)
+        if number < len(domains):
+            time.sleep(BULK_DELAY_SECONDS)
+
+    print(f"\nSummary saved to {write_summary(rows)}")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Sekure IT W1 Website & Email Security Check")
-    parser.add_argument("domain", help="Domain to check, e.g. example.com")
+    target = parser.add_mutually_exclusive_group(required=True)
+    target.add_argument("domain", nargs="?", help="Domain to check, e.g. example.com")
+    target.add_argument("--file", help="Text file with one domain per line (bulk mode)")
     parser.add_argument("--docx", action="store_true", help="Also create a client .docx report (needs Pandoc)")
     args = parser.parse_args()
+
+    if args.file:
+        run_bulk(args.file, args.docx)
+        return
+
     domain = clean_domain(args.domain)
     print(f"Checking {domain} ...")
 

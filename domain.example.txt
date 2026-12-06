@@ -1,0 +1,5 @@
+# One domain per line. Lines starting with # are ignored.
+# Only list domains you have written authorization to check.
+sekureitfl.com
+arclivent.com
+sanpwotokol.com
