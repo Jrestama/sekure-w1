@@ -1,0 +1,179 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1100" height="880" viewBox="0 0 1100 880">
+  <title>Illustration: what a spoofed email from your domain could look like</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
+      <path d="M0,0 L10,5 L0,10 z" fill="#0C447C"/>
+    </marker>
+  </defs>
+
+  <!-- Page background -->
+  <rect x="0" y="0" width="1100" height="880" fill="#FFFFFF"/>
+
+  <!-- Header -->
+  <path d="M36,24 L50,30 V42 C50,50 44,55 36,58 C28,55 22,50 22,42 V30 Z" fill="#185FA5"/>
+  <path d="M30,41 L35,46 L43,36" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="60" y="50" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="26" fill="#185FA5">Sekure IT</text>
+  <text x="1076" y="48" text-anchor="end" font-family="DM Sans, sans-serif" font-size="18" fill="#5A6C7E">What your current settings allow</text>
+
+  <!-- Banner -->
+  <rect x="24" y="72" width="1052" height="46" rx="6" fill="#042C53"/>
+  <rect x="24" y="72" width="10" height="46" fill="#D61F7F"/>
+  <text x="50" y="101" font-size="18" fill="#FFFFFF">
+    <tspan font-family="Space Grotesk, sans-serif" font-weight="700">ILLUSTRATION — NOT A REAL EMAIL.</tspan>
+    <tspan font-family="DM Sans, sans-serif" dx="8">This shows what your current email settings allow.</tspan>
+  </text>
+
+  <!-- Email viewer frame -->
+  <rect x="24" y="136" width="630" height="540" rx="10" fill="#FFFFFF" stroke="#85B7EB" stroke-width="1.5"/>
+  <path d="M24,176 V146 A10,10 0 0 1 34,136 H644 A10,10 0 0 1 654,146 V176 Z" fill="#F0F7FD"/>
+  <line x1="24" y1="176" x2="654" y2="176" stroke="#C8DFF5" stroke-width="1.5"/>
+  <circle cx="46" cy="156" r="6" fill="#FFFFFF" stroke="#85B7EB" stroke-width="1.5"/>
+  <circle cx="64" cy="156" r="6" fill="#FFFFFF" stroke="#85B7EB" stroke-width="1.5"/>
+  <circle cx="82" cy="156" r="6" fill="#FFFFFF" stroke="#85B7EB" stroke-width="1.5"/>
+  <rect x="108" y="145" width="250" height="22" rx="11" fill="#FFFFFF" stroke="#C8DFF5" stroke-width="1.5"/>
+  <text x="124" y="161" font-family="DM Sans, sans-serif" font-size="14" fill="#7B8D9E">Search mail</text>
+  <text x="636" y="162" text-anchor="end" font-family="DM Sans, sans-serif" font-weight="600" font-size="16" fill="#0C447C">Inbox</text>
+
+  <!-- Subject -->
+  <text x="84" y="216" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="23" fill="#042C53">{SUBJECT}</text>
+
+  <!-- Marker 1 + From -->
+  <circle cx="50" cy="250" r="15" fill="#D61F7F"/>
+  <text x="50" y="256" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="17" fill="#FFFFFF">1</text>
+  <text x="84" y="257" font-family="DM Sans, sans-serif" font-size="20" fill="#5A6C7E">From:</text>
+  <text x="142" y="257" font-family="DM Sans, sans-serif" font-size="20" fill="#A3155F">{SENDER_NAME} &lt;billing@{CLIENT_DOMAIN}&gt;</text>
+  <text x="84" y="287" font-family="DM Sans, sans-serif" font-size="18" fill="#5A6C7E">To: {RECIPIENT}</text>
+  <text x="636" y="287" text-anchor="end" font-family="DM Sans, sans-serif" font-size="16" fill="#5A6C7E">Today, 9:14 AM</text>
+
+  <!-- Marker 2 + delivered badge -->
+  <circle cx="50" cy="324" r="15" fill="#D61F7F"/>
+  <text x="50" y="330" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="17" fill="#FFFFFF">2</text>
+  <rect x="84" y="308" width="214" height="32" rx="16" fill="#E6F1FB" stroke="#185FA5" stroke-width="1.5"/>
+  <path d="M100,322 L104,315 H118 L122,322 V333 H100 Z M100,322 H107 L109,326 H113 L115,322 H122" fill="none" stroke="#0C447C" stroke-width="1.8" stroke-linejoin="round"/>
+  <text x="130" y="330" font-family="DM Sans, sans-serif" font-size="17" fill="#0C447C">Delivered to inbox</text>
+  <text x="312" y="330" font-family="DM Sans, sans-serif" font-size="17" fill="#5A6C7E">No warning shown</text>
+
+  <line x1="44" y1="360" x2="634" y2="360" stroke="#C8DFF5" stroke-width="1.5"/>
+
+  <!-- Body -->
+  <text font-family="DM Sans, sans-serif" font-size="21" fill="#2C3E50">
+    <tspan x="84" y="398">{GREETING}</tspan>
+    <tspan x="84" y="434">{BODY_1}</tspan>
+    <tspan x="84" y="464">{BODY_2}</tspan>
+  </text>
+
+  <!-- Marker 3: red flags (urgency line + new bank box) -->
+  <line x1="50" y1="486" x2="50" y2="604" stroke="#D61F7F" stroke-width="3"/>
+  <line x1="50" y1="486" x2="62" y2="486" stroke="#D61F7F" stroke-width="3"/>
+  <line x1="50" y1="604" x2="62" y2="604" stroke="#D61F7F" stroke-width="3"/>
+  <circle cx="50" cy="545" r="15" fill="#D61F7F"/>
+  <text x="50" y="551" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="17" fill="#FFFFFF">3</text>
+
+  <rect x="74" y="482" width="562" height="40" fill="#FCE4F0"/>
+  <rect x="74" y="482" width="5" height="40" fill="#D61F7F"/>
+  <text x="90" y="509" font-family="DM Sans, sans-serif" font-weight="600" font-size="20" fill="#7A0F47">{URGENT_LINE}</text>
+
+  <rect x="74" y="534" width="562" height="72" rx="6" fill="#FFFFFF" stroke="#D61F7F" stroke-width="2" stroke-dasharray="7 5"/>
+  <text font-family="DejaVu Sans Mono, monospace" font-size="16" fill="#2C3E50">
+    <tspan x="92" y="563">New account: Example Trust Bank</tspan>
+    <tspan x="92" y="589">Routing 000000000 · Account ending 0000</tspan>
+  </text>
+
+  <text x="84" y="648" font-family="DM Sans, sans-serif" font-size="20" fill="#2C3E50">{SIGNOFF}</text>
+
+  <!-- Callout card 1 -->
+  <rect x="674" y="136" width="402" height="125" rx="10" fill="#FFFFFF" stroke="#C8DFF5" stroke-width="1.5"/>
+  <circle cx="706" cy="168" r="15" fill="#D61F7F"/>
+  <text x="706" y="174" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="17" fill="#FFFFFF">1</text>
+  <text x="732" y="175" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="21" fill="#042C53">It uses your real address</text>
+  <text font-family="DM Sans, sans-serif" font-size="18" fill="#2C3E50">
+    <tspan x="696" y="204">The From line shows your exact</tspan>
+    <tspan x="696" y="228">domain. Your customer has no</tspan>
+    <tspan x="696" y="252">reason to doubt it.</tspan>
+  </text>
+
+  <!-- Callout card 2 -->
+  <rect x="674" y="274" width="402" height="125" rx="10" fill="#FFFFFF" stroke="#C8DFF5" stroke-width="1.5"/>
+  <circle cx="706" cy="306" r="15" fill="#D61F7F"/>
+  <text x="706" y="312" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="17" fill="#FFFFFF">2</text>
+  <text x="732" y="313" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="21" fill="#042C53">Why it can get through</text>
+  <text font-family="DM Sans, sans-serif" font-size="18" fill="#2C3E50">
+    <tspan x="696" y="342">Your DMARC:</tspan>
+    <tspan x="696" y="366">Receiving servers aren't told to</tspan>
+    <tspan x="696" y="390">block fakes, so many deliver them.</tspan>
+  </text>
+
+  <text x="808" y="342" font-family="DM Sans, sans-serif" font-weight="600" font-size="18" fill="#A3155F">{POLICY_TEXT}</text>
+
+  <!-- Callout card 3 -->
+  <rect x="674" y="412" width="402" height="125" rx="10" fill="#FFFFFF" stroke="#C8DFF5" stroke-width="1.5"/>
+  <circle cx="706" cy="444" r="15" fill="#D61F7F"/>
+  <text x="706" y="450" text-anchor="middle" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="17" fill="#FFFFFF">3</text>
+  <text x="732" y="451" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="21" fill="#042C53">The red flags</text>
+  <text font-family="DM Sans, sans-serif" font-size="18" fill="#2C3E50">
+    <tspan x="696" y="480">New bank details plus pressure to</tspan>
+    <tspan x="696" y="504">pay fast. Confirm by phone, using</tspan>
+    <tspan x="696" y="528">a number you already have.</tspan>
+  </text>
+
+  <!-- Callout card 4 (the fix) -->
+  <rect x="674" y="550" width="402" height="126" rx="10" fill="#EEF7F1" stroke="#1B7A3D" stroke-width="2.5"/>
+  <circle cx="706" cy="582" r="15" fill="#1B7A3D"/>
+  <path d="M699,582 L704,587 L713,576" fill="none" stroke="#FFFFFF" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+  <text x="732" y="589" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="21" fill="#14572C">What fixes it</text>
+  <text font-family="DM Sans, sans-serif" font-size="18" fill="#14572C">
+    <tspan x="696" y="618">Turn on DKIM, then set DMARC to</tspan>
+    <tspan x="696" y="642">quarantine or reject. The steps are</tspan>
+    <tspan x="696" y="666">in Recommended fixes.</tspan>
+  </text>
+
+  <!-- Bottom panel A: today -->
+  <rect x="24" y="696" width="380" height="140" rx="10" fill="#F0F7FD" stroke="#C8DFF5" stroke-width="1.5"/>
+  <text x="44" y="724" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="18" fill="#0C447C">Today</text>
+  <circle cx="84" cy="752" r="10" fill="#5A6C7E"/>
+  <path d="M67,786 a17,17 0 0 1 34,0 z" fill="#5A6C7E"/>
+  <line x1="116" y1="770" x2="166" y2="770" stroke="#0C447C" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="184" y="748" width="6" height="46" fill="#A3155F"/>
+  <rect x="238" y="748" width="6" height="46" fill="#A3155F"/>
+  <path d="M190,756 L216,742 L216,784 L190,790 Z" fill="#FCE4F0" stroke="#D61F7F" stroke-width="2.5" stroke-linejoin="round"/>
+  <line x1="260" y1="770" x2="306" y2="770" stroke="#0C447C" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <path d="M322,766 L330,752 H358 L366,766 V790 H322 Z M322,766 H336 L340,774 H348 L352,766 H366" fill="#FFFFFF" stroke="#0C447C" stroke-width="2.5" stroke-linejoin="round"/>
+  <text font-family="DM Sans, sans-serif" font-size="16" fill="#2C3E50" text-anchor="middle">
+    <tspan x="84" y="820">Scammer</tspan>
+    <tspan x="214" y="820">DMARC: {POLICY_SHORT}</tspan>
+    <tspan x="344" y="820">Inbox</tspan>
+  </text>
+
+  <!-- Bottom panel B: after the fix -->
+  <rect x="420" y="696" width="380" height="140" rx="10" fill="#EEF7F1" stroke="#1B7A3D" stroke-width="1.5"/>
+  <text x="440" y="724" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="18" fill="#14572C">After the fix</text>
+  <circle cx="480" cy="752" r="10" fill="#5A6C7E"/>
+  <path d="M463,786 a17,17 0 0 1 34,0 z" fill="#5A6C7E"/>
+  <line x1="512" y1="770" x2="562" y2="770" stroke="#0C447C" stroke-width="2.5" marker-end="url(#arrow)"/>
+  <rect x="580" y="748" width="6" height="46" fill="#14572C"/>
+  <rect x="634" y="748" width="6" height="46" fill="#14572C"/>
+  <rect x="586" y="756" width="48" height="32" fill="#FFFFFF" stroke="#1B7A3D" stroke-width="2.5"/>
+  <line x1="598" y1="756" x2="598" y2="788" stroke="#1B7A3D" stroke-width="2"/>
+  <line x1="610" y1="756" x2="610" y2="788" stroke="#1B7A3D" stroke-width="2"/>
+  <line x1="622" y1="756" x2="622" y2="788" stroke="#1B7A3D" stroke-width="2"/>
+  <line x1="656" y1="770" x2="700" y2="770" stroke="#0C447C" stroke-width="2.5" stroke-dasharray="5 4"/>
+  <circle cx="740" cy="770" r="20" fill="#FFFFFF" stroke="#14572C" stroke-width="2.5"/>
+  <line x1="726" y1="756" x2="754" y2="784" stroke="#14572C" stroke-width="2.5"/>
+  <text font-family="DM Sans, sans-serif" font-size="16" fill="#2C3E50" text-anchor="middle">
+    <tspan x="480" y="820">Scammer</tspan>
+    <tspan x="610" y="820">DMARC: reject</tspan>
+    <tspan x="740" y="820">Blocked</tspan>
+  </text>
+
+  <!-- Bottom panel C: one statistic -->
+  <rect x="816" y="696" width="260" height="140" rx="10" fill="#FFFFFF" stroke="#C8DFF5" stroke-width="1.5"/>
+  <text x="836" y="752" font-family="Space Grotesk, sans-serif" font-weight="700" font-size="40" fill="#185FA5">$3B+</text>
+  <text font-family="DM Sans, sans-serif" font-size="16" fill="#2C3E50">
+    <tspan x="836" y="780">reported business email</tspan>
+    <tspan x="836" y="800">compromise losses in 2025</tspan>
+  </text>
+  <text x="836" y="824" font-family="DM Sans, sans-serif" font-size="14" fill="#5A6C7E">Source: FBI IC3 2025 report</text>
+
+  <!-- Footer -->
+  <text x="24" y="866" font-family="DM Sans, sans-serif" font-size="15" fill="#5A6C7E">Prepared for {CLIENT_DOMAIN} by Sekure IT · sekureitfl.com · Fictional names, amounts and bank.</text>
+</svg>

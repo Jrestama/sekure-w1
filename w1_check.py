@@ -7,7 +7,9 @@ written authorization to check.
 Usage:
     python w1_check.py example.com
 """
-
+import re
+import shutil
+from xml.sax.saxutils import escape
 import argparse
 import csv
 import os
@@ -31,7 +33,113 @@ DKIM_SELECTORS = ["default", "google", "selector1", "selector2", "mail", "m1", "
 USER_AGENT = "SekureIT-W1-Check/1.0 (passive hygiene review)"
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 REPORTS_DIR = os.path.join(BASE_DIR, "reports")
+SPOOF_TEMPLATE = os.path.join(BASE_DIR, "templates", "w1_spoof_illustration.svg")
+
+# Longest domain that still fits on the picture's From line
+MAX_ILLUSTRATION_DOMAIN = 36
+
+# Letters, digits and hyphens, then one or more ".part" pieces
+DOMAIN_PATTERN = re.compile(r"[a-z0-9-]+(\.[a-z0-9-]+)+")
+
+# (wording for the card, short label for the gate)
+POLICY_WORDING = {
+    "missing": ("not set up (missing)", "missing"),
+    "none": ("p=none (monitor only)", "p=none"),
+    "invalid": ("invalid record", "invalid"),
+}
+
+SCENARIOS = {
+    "invoice": {
+        "SUBJECT": "Updated bank details for invoice #10482",
+        "SENDER_NAME": "Accounts",
+        "RECIPIENT": "Dana Ortiz (your customer)",
+        "GREETING": "Hi Dana,",
+        "BODY_1": "Our bank account has changed. Please send the",
+        "BODY_2": "payment for invoice #10482 ($18,450.00) below.",
+        "URGENT_LINE": "Please pay today to avoid a late fee.",
+        "SIGNOFF": "Thanks, Accounts team",
+    },
+    "law": {
+        "SUBJECT": "Updated wire instructions: settlement funds",
+        "SENDER_NAME": "Billing",
+        "RECIPIENT": "Marcus Reyes (your client)",
+        "GREETING": "Dear Mr. Reyes,",
+        "BODY_1": "Our trust account has changed. Please wire your",
+        "BODY_2": "settlement funds ($48,250.00) to the account below.",
+        "URGENT_LINE": "To keep your closing on schedule, send it today.",
+        "SIGNOFF": "Regards, Billing Department",
+    },
+}
+SPOOF_INTRO = {
+    "missing": "Your domain has no DMARC record, so receiving email servers get no instructions about fake email that uses your address.",
+    "none": "Your DMARC policy is p=none (monitoring only), which asks receiving email servers to take no action on fake email that uses your address.",
+    "invalid": "Your DMARC record isn't valid, so receiving email servers may ignore it and deliver fake email that uses your address.",
+}
 ALLOWED_CHARS = set("abcdefghijklmnopqrstuvwxyz0123456789-.")
+
+
+def is_safe_domain(domain):
+    """Return True only for plain domain names like example.com."""
+    if len(domain) > MAX_ILLUSTRATION_DOMAIN:
+        return False
+    return DOMAIN_PATTERN.fullmatch(domain) is not None
+
+
+def dmarc_spoof_case(findings):
+    """Return 'missing', 'invalid' or 'none' if spoofing is possible, otherwise None."""
+    for f in findings:
+        if f["check"] == "DMARC record" and f["status"] == FAIL:
+            if f["detail"].startswith("No DMARC record"):
+                return "missing"
+            return "invalid"
+        if f["check"] == "DMARC policy" and f["status"] == FAIL:
+            return "invalid"
+        if f["check"] == "DMARC policy" and f["status"] == WARN:
+            return "none"
+    return None
+
+
+def make_spoof_illustration(domain, case, scenario="invoice"):
+    """Fill the SVG template for this client and convert it to PNG. Returns the PNG path, or None."""
+    if not is_safe_domain(domain):
+        print(f"Note: {domain} is too long or unusual for the illustration, so it was skipped.")
+        return None
+    if shutil.which("rsvg-convert") is None:
+        print("Note: rsvg-convert isn't installed, so the illustration was skipped. Run: sudo apt install librsvg2-bin")
+        return None
+    try:
+        with open(SPOOF_TEMPLATE, encoding="utf-8") as file:
+            svg = file.read()
+    except FileNotFoundError:
+        print(f"Note: {SPOOF_TEMPLATE} not found, so the illustration was skipped.")
+        return None
+
+    card_text, gate_label = POLICY_WORDING[case]
+    values = dict(SCENARIOS[scenario])
+    values["CLIENT_DOMAIN"] = domain
+    values["POLICY_TEXT"] = card_text
+    values["POLICY_SHORT"] = gate_label
+
+    for name, value in values.items():
+        svg = svg.replace("{" + name + "}", escape(value))
+
+    leftover = re.search(r"\{[A-Z0-9_]+\}", svg)
+    if leftover:
+        print(f"Note: placeholder {leftover.group()} wasn't filled, so the illustration was skipped.")
+        return None
+
+    os.makedirs(REPORTS_DIR, exist_ok=True)
+    base = os.path.join(REPORTS_DIR, f"{domain}_{date.today().isoformat()}_spoof")
+    svg_path = base + ".svg"
+    png_path = base + ".png"
+    with open(svg_path, "w", encoding="utf-8") as file:
+        file.write(svg)
+    try:
+        subprocess.run(["rsvg-convert", "--zoom", "2", "--output", png_path, svg_path], check=True)
+    except subprocess.CalledProcessError as error:
+        print(f"Note: rsvg-convert failed (exit code {error.returncode}), so the illustration was skipped.")
+        return None
+    return png_path
 
 
 def finding(check, status, detail, why, fix=""):
@@ -810,7 +918,30 @@ def md_safe(text):
     return text.replace("\n", " ")
 
 
-def build_client_markdown(domain, findings):
+def spoof_section(image_path, case):
+    """Markdown lines for the 'What your current settings allow' section."""
+    return [
+        "# What your current settings allow",
+        "",
+        f"![Illustration only: a fake email using your domain. Not a real email.]({image_path}){{ width=100% }}",
+        "",
+        SPOOF_INTRO[case] + " "
+        "A scammer could send an email showing your real address, like the illustration above, "
+        "and ask your customers or clients to pay into a new bank account. "
+        "The fix is covered under Recommended fixes: turn on DKIM, then move DMARC to quarantine or reject.",
+        "",
+        PAGE_BREAK,
+        "",
+    ]
+    
+    
+def status_tag(status, brackets=False):
+    """Wrap a status word in a Pandoc span so the template's StatusWARN/StatusINFO/... style colors it."""
+    text = f"\\[{status}\\]" if brackets else status
+    return f'[{text}]{{custom-style="Status{status}"}}'
+
+
+def build_client_markdown(domain, findings, image_path=None, case=None):
     """Build the client-facing report: cover, summary, table, fixes, checklist."""
     score = score_findings(findings)
     problems = sorted([f for f in findings if f["status"] in (FAIL, WARN)], key=priority)
@@ -821,7 +952,7 @@ def build_client_markdown(domain, findings):
         'title: "Website & Email Security Check"',
         f'subtitle: "{domain}"',
         'author: "Sekure IT"',
-        f'date: "{date.today().strftime("%B %d, %Y")}"',
+        f'date: "{date.today().strftime("%B %-d, %Y")}"',
         "---",
         "",
         "Scope: passive, public lookups only (DNS, the public website, and registry data). "
@@ -837,29 +968,38 @@ def build_client_markdown(domain, findings):
     if not problems:
         lines.append("No problems were found in the automated checks. Please still review the manual checks below.")
     else:
-        urgent = f"{fails} of them should be fixed first." if fails else "None of them are urgent."
-        lines.append(f"We found {len(problems)} item(s) to improve. {urgent} The most important are:")
+        urgent = f"{fails} of them should be fixed first." if fails else "None are critical failures, but they're worth fixing."
+        shown = problems[:3]
+        if len(problems) > len(shown):
+            lead = f"Here are the top {len(shown)}. The full list is under Recommended fixes."
+        else:
+            lead = "Here they are:"
+        lines.append(f"We found {len(problems)} item(s) to improve. {urgent} {lead}")
         lines.append("")
-        for f in problems[:3]:
+        for f in shown:
             lines.append(f"1. **{f['check']}:** {md_safe(f['fix'])}")
     lines += [
         "",
         "The score is a quick guide based on this check's findings. It is not a security rating or a guarantee.",
         "",
+    ]
+    if image_path:
+        lines += spoof_section(image_path, case)
+    lines += [
         "# Findings",
         "",
         "| Status | Check | Result |",
-        "|:--|:--|:----------|",
+        "|:--|:----|:----------|",
     ]
     for f in findings:
-        lines.append(f"| {f['status']} | {md_safe(f['check'])} | {md_safe(f['detail'])} |")
+        lines.append(f"| {status_tag(f['status'])} | {md_safe(f['check'])} | {md_safe(f['detail'])} |")
 
     lines += ["", "# Recommended fixes", ""]
     if not problems:
         lines.append("No fixes needed from the automated checks.")
     for f in problems:
         lines += [
-            f"## [{f['status']}] {f['check']}",
+            f"## {status_tag(f['status'], brackets=True)} {f['check']}",
             "",
             f"**What we found:** {md_safe(f['detail'])}",
             "",
@@ -876,8 +1016,10 @@ def build_client_markdown(domain, findings):
     return "\n".join(lines)
 
 
-def save_docx(domain, findings):
+def save_docx(domain, findings, scenario="invoice"):
     """Convert the client report to .docx with Pandoc. Returns the path, or None if it failed."""
+    case = dmarc_spoof_case(findings)
+    image_path = make_spoof_illustration(domain, case, scenario) if case else None
     os.makedirs(REPORTS_DIR, exist_ok=True)
     path = os.path.join(REPORTS_DIR, f"{domain}_{date.today().isoformat()}.docx")
     command = ["pandoc", "--from", "markdown", "--output", path]
@@ -886,7 +1028,7 @@ def save_docx(domain, findings):
     else:
         print(f"Note: {REFERENCE_DOC} not found, so the .docx uses Pandoc's default styles.")
     try:
-        subprocess.run(command, input=build_client_markdown(domain, findings), text=True, check=True)
+        subprocess.run(command, input=build_client_markdown(domain, findings, image_path, case), text=True, check=True)
     except FileNotFoundError:
         print("Pandoc isn't installed. Run: sudo apt install pandoc")
         return None
@@ -981,11 +1123,11 @@ def read_domains(path):
     return domains
 
 
-def check_one(domain, make_docx):
+def check_one(domain, make_docx, scenario="invoice"):
     """Check one domain, save its reports, and return a summary row for the CSV."""
     findings = run_checks(domain)
     report_path = save_report(domain, findings)
-    docx_path = save_docx(domain, findings) if make_docx else None
+    docx_path = save_docx(domain, findings, scenario) if make_docx else None
     score = score_findings(findings)
     problems = sorted([f for f in findings if f["status"] in (FAIL, WARN)], key=priority)
     return {
@@ -1014,7 +1156,7 @@ def write_summary(rows):
     return path
 
 
-def run_bulk(path, make_docx):
+def run_bulk(path, make_docx, scenario="invoice"):
     """Check every domain in a file, then write the summary CSV."""
     try:
         domains = read_domains(path)
@@ -1046,7 +1188,7 @@ def run_bulk(path, make_docx):
                 print("  Lost the internet connection. Stopping so no report is based on failed lookups.")
                 break
             try:
-                row = check_one(domain, make_docx)
+                row = check_one(domain, make_docx, scenario)
             except Exception as error:
                 print(f"  Error: {error.__class__.__name__}: {error}")
                 row = {"domain": domain, "rating": f"ERROR: {error.__class__.__name__}"}
@@ -1068,10 +1210,16 @@ def main():
     target.add_argument("domain", nargs="?", help="Domain to check, e.g. example.com")
     target.add_argument("--file", help="Text file with one domain per line (bulk mode)")
     parser.add_argument("--docx", action="store_true", help="Also create a client .docx report (needs Pandoc)")
+    parser.add_argument(
+        "--scenario",
+        choices=sorted(SCENARIOS),
+        default="invoice",
+        help="Example scam shown in the .docx illustration (default: invoice)",
+    )
     args = parser.parse_args()
 
     if args.file:
-        run_bulk(args.file, args.docx)
+        run_bulk(args.file, args.docx, args.scenario)
         return
 
     domain = clean_domain(args.domain)
@@ -1092,7 +1240,7 @@ def main():
     print(f"\nScore: {score}/100 ({score_label(score)})")
     print(f"Report saved to {path}")
     if args.docx:
-        docx_path = save_docx(domain, findings)
+        docx_path = save_docx(domain, findings, args.scenario)
         if docx_path:
             print(f"Client report saved to {docx_path}")
 
